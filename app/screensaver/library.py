@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT);
 @dataclass(frozen=True)
 class Photo:
     id: int
+    path: str
     taken: str | None
     version: int
 
@@ -152,13 +153,13 @@ class Library:
                 self._shuffle()
                 self.set_state("round", str(round_))
                 row = self._next_in_round(round_)
-            pid, taken, version = row
+            pid, path, taken, version = row
             self._db.execute("UPDATE photos SET shown_round = ? WHERE id = ?", (round_, pid))
-            return Photo(pid, taken, version)
+            return Photo(pid, path, taken, version)
 
     def _next_in_round(self, round_: int):
         return self._db.execute(
-            "SELECT id, taken, version FROM photos "
+            "SELECT id, path, taken, version FROM photos "
             "WHERE status = 'ready' AND (shown_round IS NULL OR shown_round < ?) "
             "ORDER BY deck_pos LIMIT 1",
             (round_,),

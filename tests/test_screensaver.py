@@ -20,6 +20,7 @@ from PIL import Image  # noqa: E402
 
 from screensaver.config import Config  # noqa: E402
 from screensaver.images import make_small_copy, parse_exif_date  # noqa: E402
+from screensaver.labels import folder_label  # noqa: E402
 from screensaver.library import Entry, Library  # noqa: E402
 
 
@@ -125,6 +126,33 @@ class ImagesTest(unittest.TestCase):
             self.assertIsNone(make_small_copy(buf.getvalue(), Path(tmp) / "2.jpg", 1920, 85))
 
 
+class LabelsTest(unittest.TestCase):
+    CASES = {
+        "Trips/43_SummerWedding/fav/IMG_1.jpg": "Summer Wedding",
+        "Trips/27-04_April-11_April_2015_Coast Trip/2015-04-06/IMG.jpg": "Coast Trip",
+        "Trips/32-Harbour walk-26_Sep_2015/Picasa/IMG.jpg": "Harbour walk",
+        "Trips/33-2Oct_3Oct_2015DesertCampingWeekend/IMG.jpg": "Desert Camping Weekend",
+        "Hikes/03_2021-June-20_Glacier-Snow-Hike/IMG.jpg": "Glacier Snow Hike",
+        "Hikes/21_2023-Feb-10-to16_City-and-Beach/IMG.jpg": "City and Beach",
+        "Phone/20210607_farmers-market/IMG.jpg": "farmers market",
+        "Phone/Dog_And_Cat2/IMG.jpg": "Dog And Cat",
+        "Laptops/Model15_9550/IMG.jpg": "Model15 9550",
+        "Places/Riverside/IMG.jpg": "Riverside",
+        "Places/May_2012/IMG.jpg": "Places",
+        "2022/Apr 17, 2022/IMG.jpg": None,
+        "IMG.jpg": None,
+    }
+
+    def test_folder_labels(self):
+        for path, expected in self.CASES.items():
+            with self.subTest(path=path):
+                self.assertEqual(folder_label(path), expected)
+
+    def test_extra_folders_to_skip(self):
+        self.assertEqual(folder_label("OldLaptop/IMG.jpg"), "Old Laptop")
+        self.assertIsNone(folder_label("OldLaptop/IMG.jpg", frozenset({"OldLaptop"})))
+
+
 class FakeSource:
     """Stands in for the SMB share."""
 
@@ -188,7 +216,7 @@ class WebTest(unittest.TestCase):
             config = config_for(Path(tmp), photo_seconds=30)
             lib = Library(config.db_path, config.photos_dir)
             self.addCleanup(lib.close)
-            lib.reconcile([Entry("a.jpg", 1, 1.0)])
+            lib.reconcile([Entry("2022/05_Lake_Trip/a.jpg", 1, 1.0)])
             pid = lib.pending()[0][0]
             make_small_copy(jpeg_bytes(), lib.file_for(pid), 640, 80)
             lib.mark_ready(pid, "2022-03-04")
@@ -201,6 +229,7 @@ class WebTest(unittest.TestCase):
                 self.assertIn("const SECONDS = 30;", page)
                 nxt = json.load(urllib.request.urlopen(base + "/api/next"))
                 self.assertEqual(nxt["taken"], "2022-03-04")
+                self.assertEqual(nxt["folder"], "Lake Trip")
                 photo = urllib.request.urlopen(base + nxt["url"])
                 self.assertEqual(photo.headers["Content-Type"], "image/jpeg")
                 status = json.load(urllib.request.urlopen(base + "/api/status"))

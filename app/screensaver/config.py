@@ -56,6 +56,8 @@ class Config:
 
     photo_seconds: int = 30
     show_date: bool = True
+    show_folder: bool = True
+    folder_skip: tuple[str, ...] = ()
 
     port: int = 8080
     data_dir: Path = field(default_factory=lambda: Path("/data"))
@@ -94,6 +96,8 @@ def load() -> Config:
         jpeg_quality=min(95, max(50, _int("JPEG_QUALITY", 85))),
         photo_seconds=max(5, _int("PHOTO_SECONDS", 30)),
         show_date=_bool("SHOW_DATE", True),
+        show_folder=_bool("SHOW_FOLDER", True),
+        folder_skip=_list("FOLDER_SKIP"),
         port=_int("PORT", 8080),
         data_dir=Path(_env("DATA_DIR", "/data")),
     )

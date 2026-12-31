@@ -1,7 +1,7 @@
 """A tiny read-only web server: the slideshow page, the next photo, and a status report.
 
     GET /                 the slideshow page (point the tablet's screensaver here)
-    GET /api/next         deals the next photo: {"url": ..., "taken": "YYYY-MM-DD" | null}
+    GET /api/next         deals the next photo: {"url": ..., "taken": "YYYY-MM-DD" | null, "folder": ... | null}
     GET /api/status       counts and the last copy pass, as JSON
     GET /photos/<id>.jpg  a small copy
     GET /healthz          "ok"
@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 
 from .config import Config
+from .labels import folder_label
 from .library import Library
 
 log = logging.getLogger(__name__)
@@ -31,8 +32,10 @@ def make_server(config: Config, library: Library) -> ThreadingHTTPServer:
         .read_text(encoding="utf-8")
         .replace("__PHOTO_SECONDS__", str(config.photo_seconds))
         .replace("__SHOW_DATE__", "true" if config.show_date else "false")
+        .replace("__SHOW_FOLDER__", "true" if config.show_folder else "false")
         .encode("utf-8")
     )
+    skip = frozenset(config.folder_skip)
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "tablet-screensaver"
@@ -44,9 +47,13 @@ def make_server(config: Config, library: Library) -> ThreadingHTTPServer:
                 self._send(HTTPStatus.OK, page, "text/html; charset=utf-8", cache="no-store")
             elif path == "/api/next":
                 photo = library.next_photo()
-                body = {"url": None, "taken": None}
+                body = {"url": None, "taken": None, "folder": None}
                 if photo:
-                    body = {"url": f"/photos/{photo.id}.jpg?v={photo.version}", "taken": photo.taken}
+                    body = {
+                        "url": f"/photos/{photo.id}.jpg?v={photo.version}",
+                        "taken": photo.taken,
+                        "folder": folder_label(photo.path, skip),
+                    }
                 self._json(body)
             elif path == "/api/status":
                 self._json(library.status())

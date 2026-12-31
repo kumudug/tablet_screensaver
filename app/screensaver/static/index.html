@@ -13,11 +13,16 @@
   .backdrop { position: absolute; inset: -5%; background: center / cover no-repeat;
               filter: blur(40px) brightness(0.45); }
   .photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-  #date { position: fixed; right: 2.2vw; bottom: 2vh; color: rgba(255,255,255,.88);
-          font: 500 clamp(14px, 2.1vw, 28px)/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-          letter-spacing: .02em; text-shadow: 0 1px 3px rgba(0,0,0,.8), 0 0 12px rgba(0,0,0,.6);
-          transition: opacity 1.5s ease-in-out; opacity: 0; }
-  #date.visible { opacity: 1; }
+  #caption { position: fixed; right: 2.2vw; bottom: 2vh; max-width: 60vw; text-align: right;
+             color: rgba(255,255,255,.9); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+             text-shadow: 0 1px 3px rgba(0,0,0,.85), 0 0 14px rgba(0,0,0,.6);
+             transition: opacity 1.5s ease-in-out; opacity: 0; }
+  #caption.visible { opacity: 1; }
+  #caption .folder { font-weight: 600; font-size: clamp(15px, 2.3vw, 32px); line-height: 1.15;
+                     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #caption .date { font-weight: 400; font-size: clamp(12px, 1.6vw, 22px); line-height: 1.3;
+                   letter-spacing: .02em; opacity: .85; }
+  #caption .folder:empty, #caption .date:empty { display: none; }
   #empty { position: fixed; inset: 0; display: none; place-items: center; color: #777;
            font: 400 18px system-ui, sans-serif; text-align: center; padding: 2em; }
 </style>
@@ -25,15 +30,18 @@
 <body>
 <div class="slide" id="a"><div class="backdrop"></div><img class="photo" alt=""></div>
 <div class="slide" id="b"><div class="backdrop"></div><img class="photo" alt=""></div>
-<div id="date"></div>
+<div id="caption"><div class="folder"></div><div class="date"></div></div>
 <div id="empty">No photos yet. They appear after the first copy from the photo share.</div>
 <script>
 (() => {
   const SECONDS = __PHOTO_SECONDS__;
   const SHOW_DATE = __SHOW_DATE__;
+  const SHOW_FOLDER = __SHOW_FOLDER__;
   const RELOAD_AFTER_MS = 6 * 3600 * 1000;  // pick up page updates; the deck lives on the server
   const slides = [document.getElementById("a"), document.getElementById("b")];
-  const dateEl = document.getElementById("date");
+  const caption = document.getElementById("caption");
+  const folderEl = caption.querySelector(".folder");
+  const dateEl = caption.querySelector(".date");
   const emptyEl = document.getElementById("empty");
   const started = Date.now();
   let front = 0;
@@ -69,9 +77,15 @@
       back.classList.add("visible");
       slides[front].classList.remove("visible");
       front = 1 - front;
-      dateEl.classList.remove("visible");
-      if (SHOW_DATE && next.taken) {
-        setTimeout(() => { dateEl.textContent = formatDate(next.taken); dateEl.classList.add("visible"); }, 700);
+      caption.classList.remove("visible");
+      const folder = SHOW_FOLDER ? (next.folder || "") : "";
+      const date = SHOW_DATE ? formatDate(next.taken) : "";
+      if (folder || date) {
+        setTimeout(() => {
+          folderEl.textContent = folder;
+          dateEl.textContent = date;
+          caption.classList.add("visible");
+        }, 700);
       }
     } catch (err) {
       // Server unreachable or a photo failed: keep the current photo and try again next time.

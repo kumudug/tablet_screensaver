@@ -16,7 +16,8 @@ It is built for libraries that live on a machine that is **not always on**, such
 - **Works with sources that sleep.** The service checks every few minutes whether the share is reachable, does one copy pass per online window, then leaves it alone so the machine can power down on schedule.
 - **Read-only by design.** Photos are read over SMB from inside the container with a dedicated read-only account. Nothing is mounted on the host and nothing is ever written to the source.
 - **Small, display-ready copies.** Originals are resized to the tablet's resolution (1920 px by default), rotated according to EXIF, and converted from HEIC/HEIF, PNG and WebP to progressive JPEG. A 20,000-photo library fits in roughly 8 GB.
-- **A screensaver that looks finished.** Smooth cross-fades, a blurred backdrop behind portrait shots instead of black bars, and the date each photo was taken, formatted in the tablet's own locale.
+- **A screensaver that looks finished.** Smooth cross-fades, a blurred backdrop behind portrait shots instead of black bars, and a caption with the event and the date each photo was taken, formatted in the tablet's own locale.
+- **Captions from your folders.** Most libraries are organised by event, so the caption is taken from the folder name, tidied for display: `2015/27-04_April-11_April_2015_Coast Trip/2015-04-06/` becomes *Coast Trip*. Sort numbers, dates and storage folders such as `picasa`, `fav` or `2015-04-06` are skipped automatically.
 - **Resilient.** Copies are written atomically, large first copies resume where they stopped, an empty or unreadable share never wipes the library, and the page keeps showing the current photo if the server is briefly unreachable.
 - **Hardened container.** Runs as an unprivileged user on a read-only root filesystem with all Linux capabilities dropped. Three pinned dependencies, no database server, no build step.
 
@@ -94,13 +95,15 @@ All settings are environment variables, documented in [`.env.example`](.env.exam
 | `JPEG_QUALITY` | `85` | Quality of the copies |
 | `PHOTO_SECONDS` | `30` | Time each photo is shown |
 | `SHOW_DATE` | `true` | Show the date taken |
+| `SHOW_FOLDER` | `true` | Show the event, taken from the photo's folder name |
+| `FOLDER_SKIP` | *(none)* | More folder names to skip when picking the caption, such as a phone model, comma separated |
 
 ## API
 
 | Endpoint | Returns |
 |---|---|
 | `GET /` | The slideshow page |
-| `GET /api/next` | The next photo from the deck, marked as shown: `{"url": "/photos/42.jpg?v=1", "taken": "2019-07-14"}` |
+| `GET /api/next` | The next photo from the deck, marked as shown: `{"url": "/photos/42.jpg?v=1", "taken": "2019-07-14", "folder": "Coast Trip"}` |
 | `GET /api/status` | Library counts, round progress, the last copy pass, and whether the source is online |
 | `GET /photos/<id>.jpg` | A small copy |
 | `GET /healthz` | `ok`, for container health checks |
@@ -123,7 +126,7 @@ pip install -r app/requirements.txt
 python -m unittest discover -s tests -v
 ```
 
-The tests cover the deck's once-per-round guarantee, index reconciliation, EXIF orientation and dates, HEIC and transparency handling, a full copy pass against a fake share, and the HTTP API. CI runs them and builds the image on every push.
+The tests cover the deck's once-per-round guarantee, folder captions, index reconciliation, EXIF orientation and dates, HEIC and transparency handling, a full copy pass against a fake share, and the HTTP API. CI runs them and builds the image on every push.
 
 To run the app locally against a real share:
 
