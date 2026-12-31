@@ -1,0 +1,21 @@
+# Copy to compose.yaml, then: docker compose up -d --build
+services:
+  screensaver:
+    build: .
+    # Or build straight from GitHub without cloning, pinned to a release:
+    # build: https://github.com/kumudug/tablet_screensaver.git#v1.0.0
+    container_name: tablet-screensaver
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      # Bind to the server's own LAN address so the page is only reachable at home.
+      - "192.0.2.10:8099:8080"
+    volumes:
+      - ./data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g

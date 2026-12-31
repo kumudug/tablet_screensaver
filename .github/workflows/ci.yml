@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: pip install -r app/requirements.txt
+      - run: python -W error::ResourceWarning -m unittest discover -s tests -v
+
+  image:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t tablet-screensaver:ci .
+      - name: Container explains missing settings instead of crashing
+        run: |
+          # Without settings the app must exit with a clear message, not a traceback.
+          out=$(docker run --rm tablet-screensaver:ci 2>&1 || true)
+          echo "$out"
+          echo "$out" | grep -q "Missing settings"
