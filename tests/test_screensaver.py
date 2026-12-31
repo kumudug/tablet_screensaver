@@ -153,6 +153,14 @@ class LabelsTest(unittest.TestCase):
         self.assertIsNone(folder_label("OldLaptop/IMG.jpg", frozenset({"OldLaptop"})))
 
 
+def crash_on_marker(data, target, max_size, quality):
+    """Stands in for make_small_copy: kills the worker process for one special file."""
+    import os
+    if data == b"CRASH":
+        os._exit(1)
+    return make_small_copy(data, target, max_size, quality)
+
+
 class FakeSource:
     """Stands in for the SMB share."""
 
@@ -192,6 +200,27 @@ class SyncTest(unittest.TestCase):
             source.files.pop("2020/b.jpg")
             Syncer(config, lib, source).run_pass()
             self.assertEqual(lib.status()["photos_ready"], 1)
+
+    def test_crashed_worker_fails_only_that_photo(self):
+        import screensaver.sync as sync
+
+        with tempfile.TemporaryDirectory() as tmp:
+            config = config_for(Path(tmp))
+            lib = Library(config.db_path, config.photos_dir)
+            self.addCleanup(lib.close)
+            files = {f"ok{i}.jpg": jpeg_bytes(size=(400, 300)) for i in range(6)}
+            files["huge.jpg"] = b"CRASH"
+            original = sync.make_small_copy
+            sync.make_small_copy = crash_on_marker
+            try:
+                finished = sync.Syncer(config, lib, FakeSource(files)).run_pass()
+            finally:
+                sync.make_small_copy = original
+            self.assertTrue(finished)
+            status = lib.status()
+            self.assertEqual((status["photos_ready"], status["photos_failed"]), (6, 1))
+            error = lib._db.execute("SELECT error FROM photos WHERE path = 'huge.jpg'").fetchone()[0]
+            self.assertIn("crashed", error)
 
     def test_empty_listing_never_wipes_the_library(self):
         from screensaver.sync import Syncer

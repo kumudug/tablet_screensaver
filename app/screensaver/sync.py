@@ -16,6 +16,7 @@ import logging
 import threading
 import time
 from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
+from concurrent.futures.process import BrokenProcessPool
 
 from .config import Config
 from .images import make_small_copy
@@ -87,9 +88,10 @@ class Syncer:
             return 0, 0, True
         log.info("Copying %d photos", len(todo))
         limit = self.config.pass_time_limit
-        copied = failed = 0
-        inflight: dict[Future, tuple[int, str]] = {}
-        with ProcessPoolExecutor(max_workers=self.config.workers) as pool:
+        self._copied = self._failed = 0
+        inflight: dict[Future, tuple[int, str, bytes]] = {}
+        pool = self._new_pool(self.config.workers)
+        try:
             items = iter(todo)
             exhausted = False
             while inflight or not exhausted:
@@ -108,28 +110,72 @@ class Syncer:
                             exhausted = True
                             break
                         self.library.mark_failed(pid, f"read: {exc}")
-                        failed += 1
+                        self._failed += 1
                         continue
-                    fut = pool.submit(
-                        make_small_copy, data, self.library.file_for(pid),
-                        self.config.max_size, self.config.jpeg_quality,
-                    )
-                    inflight[fut] = (pid, path)
+                    try:
+                        fut = self._submit(pool, pid, data)
+                    except BrokenProcessPool:
+                        pool = self._recover(pool, inflight, [(pid, path, data)])
+                        continue
+                    inflight[fut] = (pid, path, data)
                 if out_of_time or self._stop.is_set():
                     exhausted = True
                 if not inflight:
                     break
                 ready, _ = wait(inflight, return_when=FIRST_COMPLETED)
+                crashed = []
                 for fut in ready:
-                    pid, path = inflight.pop(fut)
+                    pid, path, data = inflight.pop(fut)
                     try:
-                        self.library.mark_ready(pid, fut.result())
-                        copied += 1
+                        self._done(pid, path, fut.result())
+                    except BrokenProcessPool:
+                        crashed.append((pid, path, data))
                     except Exception as exc:
-                        log.warning("Could not convert %s: %s", path, exc)
-                        self.library.mark_failed(pid, f"convert: {exc}")
-                        failed += 1
-                if copied and copied % 500 == 0:
-                    log.info("%d copied so far", copied)
+                        self._fail(pid, path, f"convert: {exc}")
+                if crashed:
+                    pool = self._recover(pool, inflight, crashed)
+        finally:
+            pool.shutdown(wait=True, cancel_futures=True)
         finished = not self.library.pending()
-        return copied, failed, finished
+        return self._copied, self._failed, finished
+
+    # ---- helpers --------------------------------------------------------------
+
+    def _new_pool(self, workers: int) -> ProcessPoolExecutor:
+        # Workers are replaced now and then, so memory held by image libraries can't pile up.
+        return ProcessPoolExecutor(max_workers=workers, max_tasks_per_child=50)
+
+    def _submit(self, pool: ProcessPoolExecutor, pid: int, data: bytes) -> Future:
+        return pool.submit(make_small_copy, data, self.library.file_for(pid), self.config.max_size, self.config.jpeg_quality)
+
+    def _done(self, pid: int, path: str, taken: str | None) -> None:
+        self.library.mark_ready(pid, taken)
+        self._copied += 1
+        if self._copied % 500 == 0:
+            log.info("%d copied so far", self._copied)
+
+    def _fail(self, pid: int, path: str, reason: str) -> None:
+        log.warning("Could not convert %s: %s", path, reason)
+        self.library.mark_failed(pid, reason)
+        self._failed += 1
+
+    def _recover(self, pool: ProcessPoolExecutor, inflight: dict, crashed: list) -> ProcessPoolExecutor:
+        """A worker died, usually killed for using too much memory on a huge photo.
+
+        Every photo that was in progress is a suspect. Each one is retried on its own,
+        so only the photo that really can't be converted is marked failed, and the
+        pass carries on with a fresh pool.
+        """
+        suspects = crashed + list(inflight.values())
+        inflight.clear()
+        pool.shutdown(wait=False, cancel_futures=True)
+        log.warning("A conversion worker crashed; retrying %d photos one at a time", len(suspects))
+        for pid, path, data in suspects:
+            with self._new_pool(1) as single:
+                try:
+                    self._done(pid, path, self._submit(single, pid, data).result())
+                except BrokenProcessPool:
+                    self._fail(pid, path, "convert: the worker crashed, probably out of memory (photo too large?)")
+                except Exception as exc:
+                    self._fail(pid, path, f"convert: {exc}")
+        return self._new_pool(self.config.workers)
